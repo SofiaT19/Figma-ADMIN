@@ -1,0 +1,32 @@
+@import '@fontsource-variable/dm-sans';
+@import url('https://fonts.googleapis.com/css2?family=Inria+Serif:ital,wght@0,300;0,400;0,700;1,300;1,400;1,700&display=swap');
+
+:root {
+  --color-page: #dbe0db;
+  --color-surface: #cad0ca;
+  --color-text: #2f3d32;
+  --color-accent: #2b4835;
+  --color-line: #80948d;
+  --color-muted: #bac2ba;
+  --color-teal: #3f6048;
+  --font-serif: 'Inria Serif', Georgia, serif;
+  font-family: var(--font-serif);
+  color: var(--color-text);
+  background: var(--color-page);
+  font-size: 100%;
+  line-height: 1.35;
+}
+
+* { box-sizing: border-box; }
+body { margin: 0; font-size: 1rem; }
+button, input, textarea { font: inherit; }
+button, a { -webkit-tap-highlight-color: transparent; }
+img { display: block; max-width: 100%; }
+.site { width: min(100%, 80rem); margin: 0 auto; }
+main { padding: 0; }
+:where([tabindex="-1"]:focus) { outline: none; }
+.site > nav { display: flex; gap: 1.5rem; border-bottom: 1px solid var(--color-line); }
+.site > nav a { padding: 1rem 0; color: var(--color-accent); text-underline-offset: 0.25em; }
+.site > nav [aria-current="page"] { font-weight: 700; }
+:focus-visible { outline: 3px solid var(--color-teal); outline-offset: 3px; }
+[tabindex="-1"]:focus-visible { outline: none; }
