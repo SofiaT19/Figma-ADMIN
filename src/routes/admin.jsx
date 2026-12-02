@@ -1,8 +1,12 @@
 import { Fragment, useEffect, useRef, useState } from 'react'
 import { Link, createFileRoute } from '@tanstack/react-router'
 import {
+  COURSE_BOOKINGS_STORAGE_KEY,
+  COURSE_DATES_STORAGE_KEY,
+  COURSES_STORAGE_KEY,
   makeCourseDateKey,
   parseCourseDateKey,
+  readCourseBookings,
   readCreatedCourses,
   readCreatedCourseDateKeys,
   saveCreatedCourse,
@@ -13,6 +17,8 @@ export const Route = createFileRoute('/admin')({
   component: Admin,
   head: () => ({ meta: [{ title: 'Admin · Fotoworkshopen' }] }),
 })
+
+const calendarYear = new Date().getFullYear()
 
 const attendeesByDate = {
   14: [
@@ -77,16 +83,44 @@ const attendeesByDate = {
   ],
 }
 
-const allAttendees = Object.entries(attendeesByDate).flatMap(([day, people]) =>
-  people.map((person) => ({ ...person, day: Number(day), month: 'November' })),
-)
+const allAttendees = Object.entries(attendeesByDate).flatMap(([day, people]) => {
+  const dayNumber = Number(day)
+  const dateKey = makeCourseDateKey(calendarYear, 10, dayNumber)
+  return people.map((person, index) => ({
+    ...person,
+    id: `sample-${day}-${index}`,
+    dateKey,
+    day: dayNumber,
+    month: 'November',
+  }))
+})
 
 const weekdays = ['Måndag', 'Tisdag', 'Onsdag', 'Torsdag', 'Fredag', 'Lördag', 'Söndag']
 const novemberDates = Array.from({ length: 28 }, (_, index) => index + 4)
 const decemberDates = Array.from({ length: 28 }, (_, index) => index + 1)
-const calendarYear = new Date().getFullYear()
 const firstCalendarDate = makeCourseDateKey(calendarYear, 10, 4)
 const lastCalendarDate = makeCourseDateKey(calendarYear, 11, 28)
+
+function attendeeKey(person) {
+  return person.id || person.name
+}
+
+function mapBookingToAttendee(booking) {
+  const date = parseCourseDateKey(booking.dateKey)
+  const month = new Intl.DateTimeFormat('sv-SE', { month: 'long' }).format(
+    new Date(date.year, date.monthIndex, 1),
+  )
+
+  return {
+    ...booking,
+    comment: booking.notes || '',
+    allergy: booking.allergies,
+    firstMessage: booking.notes || 'Bokning från Fotokurs hemsida.',
+    hasChat: false,
+    day: date.day,
+    month: month.charAt(0).toUpperCase() + month.slice(1),
+  }
+}
 
 function isExistingCourseDate(dateKey, createdCourseDateKeys) {
   const date = parseCourseDateKey(dateKey)
@@ -105,11 +139,49 @@ function Admin() {
     readCreatedCourseDateKeys,
   )
   const [createdCourses, setCreatedCourses] = useState(readCreatedCourses)
+  const [bookings, setBookings] = useState(readCourseBookings)
   const [courseToCreate, setCourseToCreate] = useState(null)
   const [courseSaveError, setCourseSaveError] = useState('')
+  const [sharedDataError, setSharedDataError] = useState('')
   const [selectedCustomer, setSelectedCustomer] = useState(null)
   const [selectedChat, setSelectedChat] = useState(null)
   const [sentMessages, setSentMessages] = useState({})
+  const attendeeRecords = [
+    ...allAttendees,
+    ...bookings.map(mapBookingToAttendee),
+  ].sort(
+    (first, second) =>
+      first.dateKey.localeCompare(second.dateKey) ||
+      (first.createdAt || '').localeCompare(second.createdAt || '') ||
+      first.id.localeCompare(second.id),
+  )
+
+  useEffect(() => {
+    function syncSharedData(event) {
+      try {
+        if (event.key === null || event.key === COURSE_BOOKINGS_STORAGE_KEY) {
+          setBookings(readCourseBookings())
+        }
+        if (
+          event.key === null ||
+          event.key === COURSE_DATES_STORAGE_KEY ||
+          event.key === COURSES_STORAGE_KEY
+        ) {
+          setCreatedCourses(readCreatedCourses())
+          setCreatedCourseDateKeys(readCreatedCourseDateKeys())
+        }
+        setSharedDataError('')
+      } catch (error) {
+        console.error('Could not sync shared course data.', error)
+        setSharedDataError(
+          'Kurs- eller bokningsdata kunde inte läsas från webbläsarens lagring.',
+        )
+      }
+    }
+
+    window.addEventListener('storage', syncSharedData)
+    return () => window.removeEventListener('storage', syncSharedData)
+  }, [])
 
   function createCourse(courseDetails) {
     if (!courseToCreate) return
@@ -189,7 +261,10 @@ function Admin() {
 
     setSentMessages((current) => ({
       ...current,
-      [person.name]: [...(current[person.name] || []), text],
+      [attendeeKey(person)]: [
+        ...(current[attendeeKey(person)] || []),
+        text,
+      ],
     }))
   }
 
@@ -245,8 +320,15 @@ function Admin() {
         </div>
       </header>
 
+      {sharedDataError && (
+        <p className="course-create-error" role="alert">
+          {sharedDataError}
+        </p>
+      )}
+
       {activeView === 'schedule' && (
         <ScheduleView
+          attendees={attendeeRecords}
           createdCourses={createdCourses}
           createdCourseDateKeys={createdCourseDateKeys}
           selectedDay={selectedDay}
@@ -262,19 +344,22 @@ function Admin() {
       )}
       {activeView === 'customers' && (
         <CustomersView
+          attendees={attendeeRecords}
           onOpenCustomer={setSelectedCustomer}
           onOpenChat={openChat}
         />
       )}
       {activeView === 'chat' && (
         <ChatView
+          attendees={attendeeRecords}
           onSendMessage={sendMessage}
           onOpenChat={openChat}
         />
       )}
       {activeView === 'conversation' && selectedChat && (
         <ConversationView
-          key={selectedChat.name}
+          attendees={attendeeRecords}
+          key={attendeeKey(selectedChat)}
           person={selectedChat}
           sentMessages={sentMessages}
           onSendMessage={sendMessage}
@@ -296,7 +381,7 @@ function Admin() {
 
       {selectedCustomer && (
         <CustomerDialog
-          attendees={allAttendees}
+          attendees={attendeeRecords}
           customer={selectedCustomer}
           onClose={() => setSelectedCustomer(null)}
           onOpenChat={() => openChat(selectedCustomer)}
@@ -308,6 +393,7 @@ function Admin() {
 }
 
 function ScheduleView({
+  attendees: attendeeRecords,
   createdCourses,
   createdCourseDateKeys,
   selectedDay,
@@ -317,15 +403,30 @@ function ScheduleView({
   onOpenCustomer,
   onOpenChat,
 }) {
-  const attendees =
-    selectedMonth === 'November' ? attendeesByDate[selectedDay] || [] : []
   const bookingListRef = useRef(null)
+  const bookingPanelRef = useRef(null)
   const [hasBookingListOverflow, setHasBookingListOverflow] = useState(false)
   const [bookingListAtEnd, setBookingListAtEnd] = useState(false)
+  function selectScheduleDate(month, day) {
+    onSelectDate(month, day)
+
+    if (window.matchMedia('(max-width: 1050px)').matches) {
+      window.requestAnimationFrame(() => {
+        bookingPanelRef.current?.scrollIntoView({
+          behavior: 'smooth',
+          block: 'start',
+        })
+      })
+    }
+  }
+
   const selectedDateKey = makeCourseDateKey(
     calendarYear,
     selectedMonth === 'November' ? 10 : 11,
     selectedDay,
+  )
+  const attendees = attendeeRecords.filter(
+    (person) => person.dateKey === selectedDateKey,
   )
   const createdCourse = createdCourses.find(
     (course) => course.dateKey === selectedDateKey,
@@ -362,7 +463,7 @@ function ScheduleView({
           selectedDay={selectedMonth === 'November' ? selectedDay : null}
           createdCourseDateKeys={createdCourseDateKeys}
           onRequestCreateCourse={onRequestCreateCourse}
-          onSelect={(day) => onSelectDate('November', day)}
+          onSelect={(day) => selectScheduleDate('November', day)}
         />
         <CalendarMonth
           month="December"
@@ -370,11 +471,15 @@ function ScheduleView({
           selectedDay={selectedMonth === 'December' ? selectedDay : null}
           createdCourseDateKeys={createdCourseDateKeys}
           onRequestCreateCourse={onRequestCreateCourse}
-          onSelect={(day) => onSelectDate('December', day)}
+          onSelect={(day) => selectScheduleDate('December', day)}
         />
       </section>
 
-      <section className="booking-panel" aria-labelledby="booking-date">
+      <section
+        className="booking-panel"
+        aria-labelledby="booking-date"
+        ref={bookingPanelRef}
+      >
         <header className="booking-panel__heading" id="booking-date">
           {selectedDay} {selectedMonth}
         </header>
@@ -571,9 +676,9 @@ function CalendarMonth({
   )
 }
 
-function CustomersView({ onOpenCustomer, onOpenChat }) {
+function CustomersView({ attendees, onOpenCustomer, onOpenChat }) {
   const [search, setSearch] = useState('')
-  const filteredAttendees = allAttendees.filter((person) =>
+  const filteredAttendees = attendees.filter((person) =>
     `${person.name} ${person.comment}`.toLowerCase().includes(search.toLowerCase()),
   )
 
@@ -608,12 +713,14 @@ function CustomersView({ onOpenCustomer, onOpenChat }) {
               {filteredAttendees.map((person, index) => {
                 const previous = filteredAttendees[index - 1]
                 const next = filteredAttendees[index + 1]
-                const newDate = !previous || previous.day !== person.day
+                const newDate = !previous || previous.dateKey !== person.dateKey
 
                 return (
-                  <Fragment key={person.name}>
+                  <Fragment key={attendeeKey(person)}>
                     <tr className={newDate ? 'new-date' : ''}>
-                      <td>{newDate ? `${person.day} November` : ''}</td>
+                      <td>
+                        {newDate ? `${person.day} ${person.month}` : ''}
+                      </td>
                       <td>
                         <button
                           aria-label={`Visa kundinformation om ${person.name}`}
@@ -645,7 +752,7 @@ function CustomersView({ onOpenCustomer, onOpenChat }) {
                         </button>
                       </td>
                     </tr>
-                    {(!next || next.day !== person.day) && (
+                    {(!next || next.dateKey !== person.dateKey) && (
                       <tr className="participants-divider-row">
                         <td aria-hidden="true" colSpan="5" />
                       </tr>
@@ -668,12 +775,12 @@ function CustomersView({ onOpenCustomer, onOpenChat }) {
   )
 }
 
-function ChatView({ onSendMessage, onOpenChat }) {
+function ChatView({ attendees, onSendMessage, onOpenChat }) {
   const [search, setSearch] = useState('')
   const [drafts, setDrafts] = useState({})
-  const newChats = allAttendees.filter((person) => person.hasChat)
+  const newChats = attendees.filter((person) => person.hasChat)
   const searchResults = search.trim()
-    ? allAttendees.filter((person) =>
+    ? attendees.filter((person) =>
         `${person.name} ${person.comment}`
           .toLowerCase()
           .includes(search.trim().toLowerCase()),
@@ -682,8 +789,9 @@ function ChatView({ onSendMessage, onOpenChat }) {
 
   function submitQuickReply(event, person) {
     event.preventDefault()
-    onSendMessage(person, drafts[person.name] || '')
-    setDrafts((current) => ({ ...current, [person.name]: '' }))
+    const key = attendeeKey(person)
+    onSendMessage(person, drafts[key] || '')
+    setDrafts((current) => ({ ...current, [key]: '' }))
   }
 
   return (
@@ -710,7 +818,7 @@ function ChatView({ onSendMessage, onOpenChat }) {
                 {searchResults.map((person) => (
                   <div
                     className="chat-search-result"
-                    key={person.name}
+                    key={attendeeKey(person)}
                   >
                     <button
                       aria-label={`Öppna chatt med ${person.name}`}
@@ -746,7 +854,7 @@ function ChatView({ onSendMessage, onOpenChat }) {
             <h3 id="new-chats-title">Nya chatter</h3>
             <div className="quick-chat-list">
               {newChats.map((person) => (
-                <article className="quick-chat-card" key={person.name}>
+                <article className="quick-chat-card" key={attendeeKey(person)}>
                   <div className="quick-chat-card__message">
                     <h4 className="quick-chat-card__name">{person.name}</h4>
                     <button
@@ -764,11 +872,11 @@ function ChatView({ onSendMessage, onOpenChat }) {
                   >
                     <textarea
                       aria-label={`Svara ${person.name}`}
-                      value={drafts[person.name] || ''}
+                      value={drafts[attendeeKey(person)] || ''}
                       onChange={(event) =>
                         setDrafts((current) => ({
                           ...current,
-                          [person.name]: event.target.value,
+                          [attendeeKey(person)]: event.target.value,
                         }))
                       }
                       placeholder={`Svara ${person.name}`}
@@ -800,6 +908,7 @@ function ChatView({ onSendMessage, onOpenChat }) {
 }
 
 function ConversationView({
+  attendees,
   person,
   sentMessages,
   onSendMessage,
@@ -809,7 +918,7 @@ function ConversationView({
   const [draft, setDraft] = useState('')
   const [showParticipants, setShowParticipants] = useState(false)
   const historyRef = useRef(null)
-  const replies = sentMessages[person.name] || []
+  const replies = sentMessages[attendeeKey(person)] || []
   const messages = replies.map((text) => ({
     direction: 'sent',
     text,
@@ -859,12 +968,12 @@ function ConversationView({
                 </button>
                 {showParticipants && (
                   <div className="conversation-participant-menu">
-                    {allAttendees.map((attendee) => (
+                    {attendees.map((attendee) => (
                       <button
                         aria-current={
                           attendee.name === person.name ? 'true' : undefined
                         }
-                        key={attendee.name}
+                        key={attendeeKey(attendee)}
                         type="button"
                         onClick={() => {
                           setShowParticipants(false)
@@ -1006,12 +1115,30 @@ function CustomerDialog({
           </div>
           <div>
             <dt>Kommentar</dt>
-            <dd>{customer.comment}</dd>
+            <dd>{customer.comment || 'Ingen kommentar'}</dd>
           </div>
           <div>
             <dt>Allergier</dt>
             <dd>{customer.allergy}</dd>
           </div>
+          {customer.address && (
+            <div>
+              <dt>Adress</dt>
+              <dd>{customer.address}</dd>
+            </div>
+          )}
+          {customer.phone && (
+            <div>
+              <dt>Telefon</dt>
+              <dd>{customer.phone}</dd>
+            </div>
+          )}
+          {customer.experience && (
+            <div>
+              <dt>Förkunskaper</dt>
+              <dd>{customer.experience}</dd>
+            </div>
+          )}
           <div>
             <dt>E-post</dt>
             <dd>
@@ -1046,7 +1173,7 @@ function CustomerDialog({
               <button
                 aria-current={attendee.name === customer.name ? 'true' : undefined}
                 className="customer-dialog__attendee"
-                key={attendee.name}
+                key={attendeeKey(attendee)}
                 type="button"
                 onClick={() => {
                   onSelectCustomer(attendee)

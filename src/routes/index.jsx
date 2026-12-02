@@ -2,10 +2,12 @@ import { Fragment, useEffect, useRef, useState } from 'react'
 import { createFileRoute } from '@tanstack/react-router'
 import {
   COURSE_DATES_STORAGE_KEY,
+  COURSES_STORAGE_KEY,
   formatCourseDate,
   makeCourseDateKey,
   parseCourseDateKey,
   readCreatedCourseDateKeys,
+  saveCourseBooking,
 } from '../lib/course-dates'
 import './index.css'
 
@@ -94,6 +96,7 @@ function Home() {
   const [createdCourseDateKeys, setCreatedCourseDateKeys] = useState(
     readCreatedCourseDateKeys,
   )
+  const [bookingSubmitError, setBookingSubmitError] = useState('')
   const availableCourseDateKeys = [
     ...new Set([...defaultCourseDateKeys, ...createdCourseDateKeys]),
   ].filter((dateKey) => parseCourseDateKey(dateKey)?.year === calendarYear)
@@ -109,7 +112,11 @@ function Home() {
 
   useEffect(() => {
     function updateCreatedCourseDates(event) {
-      if (event.key === COURSE_DATES_STORAGE_KEY) {
+      if (
+        event.key === null ||
+        event.key === COURSE_DATES_STORAGE_KEY ||
+        event.key === COURSES_STORAGE_KEY
+      ) {
         setCreatedCourseDateKeys(readCreatedCourseDateKeys())
       }
     }
@@ -131,7 +138,41 @@ function Home() {
 
   function submitBooking(event) {
     event.preventDefault()
-    goTo('confirmation')
+    if (!selectedDate) {
+      setBookingSubmitError('Välj ett kursdatum innan du bokar.')
+      return
+    }
+
+    const formData = new FormData(event.currentTarget)
+    const readTextField = (field) => {
+      const value = formData.get(field)
+      return typeof value === 'string' ? value : ''
+    }
+
+    try {
+      const dateKey = makeCourseDateKey(
+        selectedDate.year,
+        selectedDate.monthIndex,
+        selectedDate.day,
+      )
+      saveCourseBooking({
+        dateKey,
+        name: readTextField('name'),
+        email: readTextField('email'),
+        address: readTextField('address'),
+        phone: readTextField('phone'),
+        experience: readTextField('experience'),
+        allergies: readTextField('allergies'),
+        notes: readTextField('notes'),
+      })
+      setBookingSubmitError('')
+      goTo('confirmation')
+    } catch (error) {
+      console.error('Could not save the course booking.', error)
+      setBookingSubmitError(
+        'Bokningen kunde inte sparas. Kontrollera att webbläsarens lagring är tillgänglig och försök igen.',
+      )
+    }
   }
 
   return (
@@ -154,6 +195,7 @@ function Home() {
       {step === 'customer' && (
         <CustomerInformation
           selectedDate={selectedDate}
+          error={bookingSubmitError}
           onBack={() => goTo('booking')}
           onSubmit={submitBooking}
         />
@@ -618,7 +660,7 @@ function Booking({
   )
 }
 
-function CustomerInformation({ selectedDate, onBack, onSubmit }) {
+function CustomerInformation({ selectedDate, error, onBack, onSubmit }) {
   return (
     <div className="flow-screen customer-screen" data-flow-step="customer">
       <header className="customer-heading">
@@ -681,6 +723,11 @@ function CustomerInformation({ selectedDate, onBack, onSubmit }) {
             <textarea name="notes" rows="5" />
           </label>
         </div>
+        {error && (
+          <p className="booking-submit-error" role="alert">
+            {error}
+          </p>
+        )}
         <div className="form-actions">
           <button className="button button-muted" onClick={onBack} type="button">
             Tillbaka till datum
@@ -817,7 +864,8 @@ function Confirmation({ selectedDate, onCancel }) {
             tar du med dig det själv.
           </p>
           <p className="confirmation-email">
-            Du kommer att få en bokningsbekräftelse via mejl.
+            Bokningen visas i adminvyn i samma webbläsare. Ingen bekräftelse
+            skickas via mejl automatiskt.
           </p>
           <p className="confirmation-location">
             Fotostudio Ljusrum Södermalm

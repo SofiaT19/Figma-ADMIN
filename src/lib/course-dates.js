@@ -1,6 +1,17 @@
 export const COURSE_DATES_STORAGE_KEY = 'workshop-ljusrum.created-course-dates'
 export const COURSES_STORAGE_KEY = 'workshop-ljusrum.created-courses'
+export const COURSE_BOOKINGS_STORAGE_KEY = 'workshop-ljusrum.course-bookings'
 const DATE_KEY_PATTERN = /^(\d{4})-(\d{2})-(\d{2})$/
+const BOOKING_FIELDS = [
+  'name',
+  'email',
+  'address',
+  'phone',
+  'experience',
+  'allergies',
+  'notes',
+]
+const REQUIRED_BOOKING_FIELDS = ['name', 'email', 'address', 'phone', 'allergies']
 
 function isCreatedCourse(value) {
   return (
@@ -13,6 +24,20 @@ function isCreatedCourse(value) {
     Number.isInteger(value.participantCount) &&
     value.participantCount > 0 &&
     typeof value.customerComment === 'string'
+  )
+}
+
+function isCourseBooking(value) {
+  return (
+    value !== null &&
+    typeof value === 'object' &&
+    !Array.isArray(value) &&
+    typeof value.id === 'string' &&
+    value.id.length > 0 &&
+    parseCourseDateKey(value.dateKey) !== null &&
+    typeof value.createdAt === 'string' &&
+    BOOKING_FIELDS.every((field) => typeof value[field] === 'string') &&
+    REQUIRED_BOOKING_FIELDS.every((field) => value[field].trim().length > 0)
   )
 }
 
@@ -74,6 +99,18 @@ export function readCreatedCourses() {
   return parsed
 }
 
+export function readCourseBookings() {
+  const serialized = window.localStorage.getItem(COURSE_BOOKINGS_STORAGE_KEY)
+  if (!serialized) return []
+
+  const parsed = JSON.parse(serialized)
+  if (!Array.isArray(parsed) || parsed.some((booking) => !isCourseBooking(booking))) {
+    throw new Error('Saved course bookings are not valid booking records.')
+  }
+
+  return parsed
+}
+
 export function saveCreatedCourse(course) {
   const date = parseCourseDateKey(course?.dateKey)
   const courseInformation = course?.courseInformation?.trim()
@@ -103,6 +140,43 @@ export function saveCreatedCourse(course) {
     },
   ]
   window.localStorage.setItem(COURSES_STORAGE_KEY, JSON.stringify(updated))
+  return updated
+}
+
+export function saveCourseBooking(booking) {
+  if (!parseCourseDateKey(booking?.dateKey)) {
+    throw new Error('Cannot save a booking for an invalid date.')
+  }
+
+  const normalized = Object.fromEntries(
+    BOOKING_FIELDS.map((field) => {
+      const value = booking[field] ?? ''
+      if (typeof value !== 'string') {
+        throw new Error(`Booking field "${field}" must be text.`)
+      }
+
+      return [field, value.trim()]
+    }),
+  )
+  if (
+    REQUIRED_BOOKING_FIELDS.some((field) => !normalized[field])
+  ) {
+    throw new Error('Name, email, address, phone, and allergies are required.')
+  }
+
+  const id =
+    globalThis.crypto?.randomUUID?.() ??
+    `booking-${Date.now()}-${Math.random().toString(36).slice(2, 9)}`
+  const updated = [
+    ...readCourseBookings(),
+    {
+      id,
+      dateKey: booking.dateKey,
+      ...normalized,
+      createdAt: new Date().toISOString(),
+    },
+  ]
+  window.localStorage.setItem(COURSE_BOOKINGS_STORAGE_KEY, JSON.stringify(updated))
   return updated
 }
 
