@@ -1,15 +1,24 @@
 import { Fragment, useEffect, useRef, useState } from 'react'
 import { createFileRoute } from '@tanstack/react-router'
+import {
+  COURSE_DATES_STORAGE_KEY,
+  formatCourseDate,
+  makeCourseDateKey,
+  parseCourseDateKey,
+  readCreatedCourseDateKeys,
+} from '../lib/course-dates'
 import './index.css'
 
 export const Route = createFileRoute('/')({
   component: Home,
 })
 
-const availableDates = [14, 21, 28]
 const weekdays = ['Mån', 'Tis', 'Ons', 'Tors', 'Fre', 'Lör', 'Sön']
 const monthAbbreviations = ['Jan', 'Feb', 'Mar', 'Apr', 'Maj', 'Jun', 'Jul', 'Aug', 'Sep', 'Okt', 'Nov', 'Dec']
 const calendarYear = new Date().getFullYear()
+const defaultCourseDateKeys = [14, 21, 28].map((day) =>
+  makeCourseDateKey(calendarYear, 10, day),
+)
 
 function getCalendarDays(monthIndex, { fillPreviousMonth = false, fillNextMonth = false } = {}) {
   const firstWeekday = (new Date(calendarYear, monthIndex, 1).getDay() + 6) % 7
@@ -82,12 +91,32 @@ const inspirationImages = [
 function Home() {
   const [step, setStep] = useState('landing')
   const [selectedDate, setSelectedDate] = useState(null)
+  const [createdCourseDateKeys, setCreatedCourseDateKeys] = useState(
+    readCreatedCourseDateKeys,
+  )
+  const availableCourseDateKeys = [
+    ...new Set([...defaultCourseDateKeys, ...createdCourseDateKeys]),
+  ].filter((dateKey) => parseCourseDateKey(dateKey)?.year === calendarYear)
+  const availableCourseDates = availableCourseDateKeys
+    .map(parseCourseDateKey)
+    .filter(Boolean)
 
   useEffect(() => {
     document
       .querySelector(`[data-flow-step="${step}"] h1`)
       ?.focus({ preventScroll: true })
   }, [step])
+
+  useEffect(() => {
+    function updateCreatedCourseDates(event) {
+      if (event.key === COURSE_DATES_STORAGE_KEY) {
+        setCreatedCourseDateKeys(readCreatedCourseDateKeys())
+      }
+    }
+
+    window.addEventListener('storage', updateCreatedCourseDates)
+    return () => window.removeEventListener('storage', updateCreatedCourseDates)
+  }, [])
 
   function showBooking(date) {
     setSelectedDate(date)
@@ -107,9 +136,15 @@ function Home() {
 
   return (
     <main className="course-page">
-      {step === 'landing' && <Landing onChooseDate={showBooking} />}
+      {step === 'landing' && (
+        <Landing
+          availableCourseDateKeys={availableCourseDateKeys}
+          onChooseDate={showBooking}
+        />
+      )}
       {step === 'booking' && (
         <Booking
+          availableCourseDates={availableCourseDates}
           selectedDate={selectedDate}
           onChooseDate={setSelectedDate}
           onBack={() => goTo('landing')}
@@ -136,7 +171,7 @@ function Home() {
   )
 }
 
-function Landing({ onChooseDate }) {
+function Landing({ onChooseDate, availableCourseDateKeys }) {
   return (
     <div className="landing-screen" data-flow-step="landing">
       <header className="landing-hero">
@@ -189,7 +224,10 @@ function Landing({ onChooseDate }) {
 
       <div className="landing-details">
         <CourseInformation />
-        <BookingCalendar onChooseDate={onChooseDate} />
+        <BookingCalendar
+          availableCourseDateKeys={availableCourseDateKeys}
+          onChooseDate={onChooseDate}
+        />
       </div>
     </div>
   )
@@ -310,7 +348,11 @@ function CourseFactList() {
   )
 }
 
-function BookingCalendar({ onChooseDate }) {
+function BookingCalendar({ onChooseDate, availableCourseDateKeys }) {
+  const hasDecemberCourses = availableCourseDateKeys.some(
+    (dateKey) => parseCourseDateKey(dateKey)?.monthIndex === 11,
+  )
+
   return (
     <section className="calendar-section" id="booking">
       <h2>Boka din workshop</h2>
@@ -320,13 +362,19 @@ function BookingCalendar({ onChooseDate }) {
           <CalendarMonth
             month="November"
             days={novemberDays}
+            availableCourseDateKeys={availableCourseDateKeys}
             onChooseDate={onChooseDate}
             showLegend
           />
           <CalendarMonth
             month="December"
             days={decemberDays}
-            notice="Fler workshops är på gång! Nya datum publiceras här så snart de är klara."
+            availableCourseDateKeys={availableCourseDateKeys}
+            notice={
+              hasDecemberCourses
+                ? null
+                : 'Fler workshops är på gång! Nya datum publiceras här så snart de är klara.'
+            }
           />
         </div>
       </div>
@@ -334,9 +382,14 @@ function BookingCalendar({ onChooseDate }) {
   )
 }
 
-function CalendarMonth({ month, days, onChooseDate, notice, showLegend }) {
-  const isBookingMonth = month === 'November'
-
+function CalendarMonth({
+  month,
+  days,
+  onChooseDate,
+  notice,
+  showLegend,
+  availableCourseDateKeys,
+}) {
   return (
     <div className="calendar-month-column">
       <div className="calendar-month-panel" role="group" aria-label={`${month} ${calendarYear}`}>
@@ -365,14 +418,26 @@ function CalendarMonth({ month, days, onChooseDate, notice, showLegend }) {
               )
             }
 
-            const available = isBookingMonth && availableDates.includes(date.day)
+            const dateKey = makeCourseDateKey(calendarYear, date.monthIndex, date.day)
+            const available =
+              dateKey !== null && availableCourseDateKeys.includes(dateKey)
             return available ? (
               <button
                 className="calendar-day is-available"
                 key={date.day}
-                onClick={() => onChooseDate(date.day)}
+                onClick={() =>
+                  onChooseDate({
+                    year: calendarYear,
+                    monthIndex: date.monthIndex,
+                    day: date.day,
+                  })
+                }
                 type="button"
-                aria-label={`Boka den ${date.day} november`}
+                aria-label={`Boka den ${formatCourseDate({
+                  year: calendarYear,
+                  monthIndex: date.monthIndex,
+                  day: date.day,
+                })}`}
               >
                 <img src="/Figma-ADMIN/assets/calendar-available.svg" alt="" />
                 <span>
@@ -469,9 +534,24 @@ function BookingFactIcon({ label }) {
   )
 }
 
-function Booking({ selectedDate, onChooseDate, onContinue, onBack }) {
+function Booking({
+  selectedDate,
+  availableCourseDates,
+  onChooseDate,
+  onContinue,
+  onBack,
+}) {
   const [hoveredDate, setHoveredDate] = useState(null)
-  const orderedDates = [...availableDates].sort((first, second) => first - second)
+  const orderedDates = [...availableCourseDates].sort(
+    (first, second) =>
+      new Date(first.year, first.monthIndex, first.day) -
+      new Date(second.year, second.monthIndex, second.day),
+  )
+  const selectedDateKey = makeCourseDateKey(
+    selectedDate.year,
+    selectedDate.monthIndex,
+    selectedDate.day,
+  )
 
   return (
     <div className="flow-screen booking-screen" data-flow-step="booking">
@@ -480,7 +560,7 @@ function Booking({ selectedDate, onChooseDate, onContinue, onBack }) {
         <h1 id="date-title" tabIndex="-1">Välj din kursdag</h1>
         <p className="selected-date" aria-live="polite">
           <span>Valt datum</span>
-          <strong>{selectedDate} november</strong>
+          <strong>{formatCourseDate(selectedDate)}</strong>
         </p>
         <p className="section-hint">Välj ett annat datum om du vill byta kursdag</p>
         <div
@@ -490,26 +570,27 @@ function Booking({ selectedDate, onChooseDate, onContinue, onBack }) {
           onMouseLeave={() => setHoveredDate(null)}
         >
           {orderedDates.map((date) => {
-            const weekday = new Intl.DateTimeFormat('sv-SE', { weekday: 'short' }).format(
-              new Date(calendarYear, 10, date),
-            )
+            const dateKey = makeCourseDateKey(date.year, date.monthIndex, date.day)
+            const weekday = formatCourseDate(date, { weekday: 'short' })
 
             return (
               <button
-                className={`date-option${selectedDate === date ? ' is-selected is-active' : ''}${hoveredDate === date && selectedDate !== date ? ' is-hovered' : ''}`}
-                key={date}
+                className={`date-option${selectedDateKey === dateKey ? ' is-selected is-active' : ''}${hoveredDate === dateKey && selectedDateKey !== dateKey ? ' is-hovered' : ''}`}
+                key={dateKey}
                 onClick={() => {
                   setHoveredDate(null)
                   onChooseDate(date)
                 }}
-                onMouseEnter={() => setHoveredDate(date)}
+                onMouseEnter={() => setHoveredDate(dateKey)}
                 type="button"
-                aria-pressed={selectedDate === date}
-                aria-label={`${weekday}, ${date} november`}
+                aria-pressed={selectedDateKey === dateKey}
+                aria-label={`${weekday}, ${formatCourseDate(date)}`}
               >
                 <span className="date-option-weekday">{weekday}</span>
-                <span className="date-option-number">{date}</span>
-                <span className="date-option-month">Nov</span>
+                <span className="date-option-number">{date.day}</span>
+                <span className="date-option-month">
+                  {monthAbbreviations[date.monthIndex]}
+                </span>
               </button>
             )
           })}
@@ -548,7 +629,7 @@ function CustomerInformation({ selectedDate, onBack, onSubmit }) {
         </div>
         <div className="customer-date">
           <span>Kursdag</span>
-          <strong>{selectedDate} november</strong>
+          <strong>{formatCourseDate(selectedDate)}</strong>
         </div>
       </header>
       <div className="customer-intro">
@@ -728,7 +809,7 @@ function Confirmation({ selectedDate, onCancel }) {
             studio.
           </p>
           <p className="confirmation-date">
-            Välkommen den {selectedDate} November
+            Välkommen den {formatCourseDate(selectedDate)}
           </p>
           <p>Kom ihåg, ta med dig egen kamera.</p>
           <p>
