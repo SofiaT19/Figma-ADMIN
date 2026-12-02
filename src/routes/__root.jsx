@@ -1,7 +1,6 @@
 import {
   createRootRoute,
   HeadContent,
-  Link,
   Outlet,
   useRouterState,
 } from '@tanstack/react-router'
@@ -18,14 +17,8 @@ function Layout() {
   })
 
   return (
-    <div className="site">
+    <div className={`site${isAdminPage ? ' site--admin' : ''}`}>
       <HeadContent />
-      {isAdminPage && (
-        <nav aria-label="Huvudmeny">
-          <Link to="/" activeOptions={{ exact: true }}>Hem</Link>
-          <Link to="/admin">Admin</Link>
-        </nav>
-      )}
       <Outlet />
     </div>
   )
