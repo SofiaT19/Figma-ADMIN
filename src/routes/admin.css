@@ -472,9 +472,9 @@
 
 .table-search {
   display: grid;
-  width: min(100% - 3rem, 24rem);
+  width: min(calc(100% - 2rem), 24rem);
   gap: 0.35rem;
-  margin: 1rem 2.75rem 1.25rem;
+  margin: 1rem;
   font-size: 0.9rem;
 }
 
@@ -491,6 +491,11 @@
   background: #fff;
 }
 
+.participants-table-scroll {
+  width: calc(100% - 2rem);
+  margin-inline: 1rem;
+}
+
 .participants-divider-row td {
   padding: 0 0 0.3rem;
   border: 0;
@@ -499,7 +504,7 @@
 
 .participants-table {
   width: 100%;
-  min-width: 720px;
+  min-width: 640px;
   margin: 0;
   border-collapse: collapse;
   table-layout: fixed;
@@ -508,9 +513,14 @@
 
 .participants-table th,
 .participants-table td {
-  padding: 0.75rem 0.5rem;
+  padding: 0.55rem 0.5rem;
   vertical-align: middle;
   text-align: left;
+}
+
+.participants-table th:first-child,
+.participants-table td:first-child {
+  padding-left: 0;
 }
 
 .participants-table th {
@@ -548,18 +558,18 @@
 }
 
 .participants-table tr.new-date td {
-  padding-top: 1.05rem;
+  padding-top: 0.75rem;
 }
 
 .participant-chip {
   display: flex;
   width: 6.75rem;
-  height: 3rem;
+  height: 2.5rem;
   max-width: 100%;
-  min-height: 3rem;
+  min-height: 2.5rem;
   align-items: center;
   justify-content: flex-start;
-  padding: 0.35rem 0.55rem;
+  padding: 0.2rem 0;
   border: 0;
   background: transparent;
   color: #30352f;
@@ -593,10 +603,10 @@
 .small-action.participant-chat-action {
   display: inline-flex;
   width: 6.75rem;
-  height: 3rem;
-  min-height: 3rem;
+  height: 2.5rem;
+  min-height: 2.5rem;
   justify-content: flex-start;
-  padding-inline: 0.55rem;
+  padding-inline: 0;
   border-color: transparent;
   background: transparent;
   color: #30352f;
@@ -1807,7 +1817,7 @@
   }
 
   .participants-table {
-    min-width: 700px;
+    min-width: 640px;
     width: 100%;
   }
 
